@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ながれる！配送センター（UIモック）</title>
+<style>
+  :root{
+    --bg:#f6f6f2; --panel:#ffffff; --ink:#1c1c1a; --muted:#6b6b64;
+    --line:#d6d6cb; --accent:#a9401a; --accent-weak:#f3e4dd; --ok:#2f5d3f; --bar:#c9c9bf;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:#e9e9e2; color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    font-size:14px; line-height:1.55; display:flex; justify-content:center; align-items:flex-start;
+    padding:12px 0;
+  }
+  .phone{
+    width:390px; min-height:780px; background:var(--bg);
+    padding:14px 16px 18px; display:flex; flex-direction:column; gap:14px;
+  }
+  .top{display:flex; justify-content:space-between; align-items:baseline; gap:8px;}
+  .title{font-size:17px; font-weight:700; letter-spacing:.01em;}
+  .sub{font-size:12px; color:var(--muted);}
+  .screen{display:none; flex-direction:column; gap:14px;}
+  .screen.on{display:flex;}
+  h2{font-size:13px; font-weight:700; color:var(--muted); letter-spacing:.02em;}
+  .block{background:var(--panel); padding:12px;}
+  .row{display:flex; justify-content:space-between; align-items:center; gap:8px;}
+  .row + .row{margin-top:8px;}
+  .name{font-size:14px; font-weight:600;}
+  .meta{font-size:12px; color:var(--muted);}
+  .num{font-variant-numeric:tabular-nums; font-weight:700; font-size:18px;}
+  button{
+    font:inherit; color:var(--ink); background:var(--panel);
+    border:1px solid var(--line); padding:9px 10px; border-radius:2px; cursor:pointer;
+  }
+  button:disabled{color:#a4a49c; cursor:default;}
+  .primary{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700;}
+  .ghost{background:transparent;}
+  .tiny{font-size:12px; padding:6px 8px;}
+  .sel{border-color:var(--accent); color:var(--accent); font-weight:700;}
+  .shifts{display:flex; gap:8px;}
+  .shifts button{flex:1;}
+  .bar{height:6px; background:var(--bar); margin-top:6px; position:relative;}
+  .bar > i{position:absolute; left:0; top:0; bottom:0; background:var(--ink); display:block;}
+  .bar.over > i{background:var(--accent);}
+  .stage{background:var(--panel); padding:10px 12px;}
+  .stage.hot{background:var(--accent-weak);}
+  .stages{display:flex; flex-direction:column; gap:8px;}
+  .flow{font-size:12px; color:var(--muted); min-height:18px;}
+  .chips{display:flex; gap:8px; flex-wrap:wrap;}
+  .chip{border:1px solid var(--line); padding:8px 10px; background:var(--panel);}
+  .chip small{display:block; font-size:11px; color:var(--muted);}
+  .foot{display:flex; gap:8px; margin-top:auto;}
+  .foot button{flex:1; padding:12px;}
+  .heat{display:grid; grid-template-columns:44px repeat(4,1fr); gap:4px; font-size:12px;}
+  .heat div{padding:6px 4px; text-align:left; font-variant-numeric:tabular-nums;}
+  .heat .h{color:var(--muted);}
+  .heat .v{background:var(--panel);}
+  .heat .hi{background:var(--accent-weak); font-weight:700; color:var(--accent);}
+  .diag{background:var(--panel); padding:12px; font-size:13px;}
+  .adnote{border:1px solid var(--line); background:var(--panel); padding:12px; font-size:12px; color:var(--muted);}
+  .adnote .row{margin-top:10px;}
+  .plan{background:var(--panel); padding:12px; font-size:12px;}
+  .plan b{font-size:13px;}
+  .badge{font-size:11px; color:var(--muted); border:1px solid var(--line); padding:2px 6px;}
+</style>
+</head>
+<body>
+<div class="phone">
+
+  <div class="top">
+    <div>
+      <div class="title">ながれる！配送センター</div>
+      <div class="sub" id="topSub">UIモック / プロトタイプ v0.1</div>
+    </div>
+    <div class="badge" id="topBadge">準備</div>
+  </div>
+
+  <!-- 準備 -->
+  <section class="screen on" id="s-prep">
+    <h2>シフト</h2>
+    <div class="shifts" id="shiftBtns"></div>
+
+    <h2>需要予報（3シフト分）</h2>
+    <div class="block" id="forecast"></div>
+
+    <h2>設備の置き場所</h2>
+    <div class="block" id="equip"></div>
+
+    <h2>メンバー（役割固定＋得意タグ）</h2>
+    <div class="block" id="members"></div>
+
+    <div class="foot">
+      <button class="primary" id="start">稼働開始（4ターン）</button>
+    </div>
+    <div class="plan">
+      <b>広告なしプラン</b>（買い切り・価格は試作後に決定）<br>
+      この画面の下に、無料版では「シフト間の控えめな広告枠」が出ます。シフト中には出ません。
+    </div>
+  </section>
+
+  <!-- 稼働 -->
+  <section class="screen" id="s-run">
+    <div class="row">
+      <div><div class="name" id="runShift">第1シフト 朝</div><div class="meta" id="runTurn">1 / 4 ターン</div></div>
+      <div style="text-align:right"><div class="meta">期限内</div><div class="num" id="runScore">0</div></div>
+    </div>
+    <div class="flow" id="flow"></div>
+    <div class="stages" id="stages"></div>
+    <div class="chips" id="staffChips"></div>
+    <div class="flow" id="assignHint">応援を動かす人をタップ → 行き先をタップ</div>
+    <div class="foot">
+      <button class="ghost" id="undo">取消</button>
+      <button class="primary" id="go">進める</button>
+    </div>
+  </section>
+
+  <!-- 精算 -->
+  <section class="screen" id="s-settle">
+    <h2>精算</h2>
+    <div class="block">
+      <div class="row"><span class="meta">期限内に出荷</span><span class="num" id="stOnTime">0</span></div>
+      <div class="row"><span class="meta">積み残し</span><span class="num" id="stLeft">0</span></div>
+    </div>
+    <h2>滞留ヒートマップ（残数）</h2>
+    <div class="heat" id="heat"></div>
+    <div class="diag" id="diag"></div>
+    <div class="foot">
+      <button class="ghost" id="retry">もう一度</button>
+      <button class="primary" id="next">次のシフト</button>
+    </div>
+
+    <h2>シフト間の広告枠（無料版のみ・ここだけ）</h2>
+    <div class="adnote">
+      ここに控えめな広告が1枠だけ表示されます（シフト中は出ません）。
+      <div class="row">
+        <span>診断の詳細を見る</span>
+        <button class="tiny" id="reward">動画を見る（任意）</button>
+      </div>
+      <div id="rewardOut" class="meta"></div>
+    </div>
+    <div class="plan">
+      <b>広告なしプラン</b>（買い切り）: 広告枠とリワード導線を消します。価格は試作後に決定。
+    </div>
+  </section>
+
+</div>
+
+<script>
+// ながれる！配送センター — 計算コア（プロトタイプ / v3.1差分の4工程版）
+// 工程: 入荷 → 仕分け → 梱包 → 出荷
+// 1シフト = 準備 → 稼働4ターン → 精算（実時間 約3分）
+// 判断: 設備の置き場所（準備で1回）／応援スタッフの行き先（毎ターン）
+
+const STAGES = ["入荷", "仕分け", "梱包", "出荷"];
+
+const CONFIG = {
+  base: { 入荷: 14, 仕分け: 6, 梱包: 6, 出荷: 10 },
+  staff: [
+    { id: "s1", name: "佐野", home: "入荷", tag: "荷受けが早い" },
+    { id: "s2", name: "三上", home: "仕分け", tag: "検品が得意" },
+    { id: "s3", name: "小田", home: "梱包", tag: "梱包が早い" },
+    { id: "s4", name: "林", home: "出荷", tag: "どこでも応援", float: true, bonus: 4 },
+  ],
+  homeBonus: 3,
+  awayBonus: 1,
+  equipment: [
+    { id: "e1", name: "仕分け機", stage: "仕分け", near: 4, far: 0 },
+    { id: "e2", name: "梱包台", stage: "梱包", near: 3, far: 0 },
+  ],
+  shifts: [
+    { id: 1, name: "第1シフト 朝", waves: [12, 10, 12, 10] },
+    { id: 2, name: "第2シフト 昼", waves: [14, 12, 14, 10] },
+    { id: 3, name: "第3シフト 夕", waves: [16, 14, 18, 12] },
+  ],
+  deadlineTurns: 2,
+  turns: 4,
+};
+
+function capacities(plan, turn) {
+  const cap = { ...CONFIG.base };
+  for (const e of CONFIG.equipment) {
+    const place = plan.equipment?.[e.id] ?? "far";
+    cap[e.stage] += place === "near" ? e.near : e.far;
+  }
+  const assign = plan.assignments?.[turn - 1] || {};
+  for (const s of CONFIG.staff) {
+    const st = assign[s.id] ?? s.home;
+    if (!st) continue;
+    if (s.float) cap[st] += s.bonus;
+    else cap[st] += st === s.home ? CONFIG.homeBonus : CONFIG.awayBonus;
+  }
+  return cap;
+}
+
+function createShift(shiftIndex) {
+  return {
+    shiftIndex,
+    shift: CONFIG.shifts[shiftIndex],
+    queues: { 入荷: [], 仕分け: [], 梱包: [], 出荷: [] },
+    done: [],
+    turn: 0,
+    heatmap: [],
+    log: [],
+    chainTotal: 0,
+  };
+}
+
+// 1ターン進める。戻り値に演出用の情報（工程ごとの流れた数・連鎖数）を含む。
+function stepShift(state, plan) {
+  const turn = state.turn + 1;
+  const wave = state.shift.waves[turn - 1] ?? 0;
+  const cap = capacities(plan, turn);
+  const before = STAGES.map((s) => state.queues[s].length);
+  state.queues["入荷"].push(...Array.from({ length: wave }, () => ({ arrived: turn, path: 0 })));
+  const moved = {};
+  let chain = 0;
+  for (let i = 0; i < STAGES.length; i++) {
+    const stage = STAGES[i];
+    const limit = Math.min(cap[stage], state.queues[stage].length);
+    moved[stage] = 0;
+    for (let k = 0; k < limit; k++) {
+      const p = state.queues[stage].shift();
+      p.path = (p.path || 0) + 1;
+      moved[stage]++;
+      if (i < STAGES.length - 1) {
+        state.queues[STAGES[i + 1]].push(p);
+        if (p.path >= 3) chain++;
+      } else {
+        p.shippedAt = turn;
+        state.done.push(p);
+      }
+    }
+  }
+  const remain = STAGES.map((s) => state.queues[s].length);
+  state.turn = turn;
+  state.heatmap.push(remain);
+  state.chainTotal += chain;
+  const entry = { turn, wave, cap, before, moved, remain, chain };
+  state.log.push(entry);
+  return entry;
+}
+
+function finishShift(state) {
+  const shippedOnTime = state.done.filter((p) => p.shippedAt - p.arrived <= CONFIG.deadlineTurns).length;
+  const shippedLate = state.done.length - shippedOnTime;
+  const leftover = STAGES.reduce((a, s) => a + state.queues[s].length, 0);
+  const total = state.shift.waves.reduce((a, b) => a + b, 0);
+  return {
+    shift: state.shift.name,
+    shippedOnTime,
+    shippedLate,
+    leftover,
+    shipTotal: state.done.length,
+    total,
+    heatmap: state.heatmap,
+    turnLog: state.log,
+    chainTotal: state.chainTotal,
+  };
+}
+
+function simulateShift(shiftIndex, plan) {
+  const st = createShift(shiftIndex);
+  for (let t = 0; t < CONFIG.turns; t++) stepShift(st, plan);
+  return finishShift(st);
+}
+
+// ---- 1行診断 ----
+function diagnose(result) {
+  const sums = STAGES.map((s, i) => ({
+    stage: s,
+    sum: result.heatmap.reduce((acc, row) => acc + row[i], 0),
+    peak: Math.max(0, ...result.heatmap.map((r) => r[i])),
+  }));
+  const worst = sums.slice().sort((a, b) => b.sum - a.sum)[0];
+  if (!worst || worst.sum === 0) return "詰まりなし。締切どおりに流れています。";
+  return `${worst.stage}が最大の詰まり（合計${worst.sum}個・最大${worst.peak}個）。ここに応援か設備を寄せると流れが戻ります。`;
+}
+
+// ---- 検証用の戦略 ----
+const homeAssign = () => {
+  const a = {};
+  CONFIG.staff.forEach((s) => (a[s.id] = s.home));
+  return a;
+};
+
+// 応援（float）の行き先を「工程の最小能力が最大になる」ように選ぶ＝ライン全体の律速を上げる判断
+function chooseFloat(plan, turn, queues, wave) {
+  const base = { ...plan.assignments[turn - 1] };
+  let best = null;
+  for (const st of STAGES) {
+    const cap = capacities({ ...plan, assignments: [...plan.assignments.slice(0, turn - 1), { ...base, s4: st }] }, turn);
+    const minCap = Math.min(...STAGES.map((s) => cap[s]));
+    const load = (queues[st]?.length || 0) + (st === "入荷" ? wave : 0);
+    const score = minCap * 1000 + load;
+    if (!best || score > best.score) best = { st, score };
+  }
+  return best.st;
+}
+
+function playStrategy({ equipment, adaptive }) {
+  const plan = { equipment, assignments: [] };
+  const st = createShift(0);
+  for (let t = 0; t < CONFIG.turns; t++) {
+    const turn = t + 1;
+    const wave = CONFIG.shifts[0].waves[t] ?? 0;
+    const a = homeAssign();
+    plan.assignments.push(a);
+    if (adaptive) {
+      a.s4 = chooseFloat(plan, turn, st.queues, wave);
+    }
+    stepShift(st, plan);
+  }
+  return plan;
+}
+
+const planNaive = () => playStrategy({ equipment: { e1: "far", e2: "far" }, adaptive: false });
+const planEquipmentOnly = () => playStrategy({ equipment: { e1: "near", e2: "near" }, adaptive: false });
+const planStaffOnly = () => playStrategy({ equipment: { e1: "far", e2: "far" }, adaptive: true });
+const planInformed = () => playStrategy({ equipment: { e1: "near", e2: "near" }, adaptive: true });
+
+</script>
+<script>
+// ながれる！配送センター — UIモックのアプリ層
+// core.js の関数（CONFIG, STAGES, createShift, stepShift, finishShift, capacities, diagnose）を前提にする
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  shiftIdx: 0,
+  phase: "prep",
+  plan: { equipment: { e1: "far", e2: "far" }, assignments: [] },
+  sim: null,
+  selected: null,
+  lastResult: null,
+};
+
+function show(name) {
+  state.phase = name;
+  ["prep", "run", "settle"].forEach((k) => $("s-" + k).classList.toggle("on", k === name));
+  $("topBadge").textContent = name === "prep" ? "準備" : name === "run" ? "稼働" : "精算";
+}
+
+function renderPrep() {
+  const btns = $("shiftBtns");
+  btns.innerHTML = "";
+  CONFIG.shifts.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.textContent = s.name;
+    b.className = i === state.shiftIdx ? "sel" : "";
+    b.onclick = () => { state.shiftIdx = i; renderPrep(); };
+    btns.appendChild(b);
+  });
+
+  const fc = $("forecast");
+  fc.innerHTML = CONFIG.shifts
+    .map((s, i) => {
+      const total = s.waves.reduce((a, b) => a + b, 0);
+      return `<div class="row"><div><div class="name">${s.name}</div>
+        <div class="meta">入荷 ${s.waves.join(" → ")}（計${total}個）</div></div>
+        <div class="num">${total}</div></div>`;
+    })
+    .join("");
+
+  const eq = $("equip");
+  eq.innerHTML = "";
+  CONFIG.equipment.forEach((e) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const cur = state.plan.equipment[e.id];
+    row.innerHTML = `<div><div class="name">${e.name}</div>
+      <div class="meta">${e.stage}の処理能力 +${e.near}（近い区画）／ +${e.far}（遠い区画）</div></div>`;
+    const wrap = document.createElement("div");
+    wrap.className = "chips";
+    [["near", "近い区画"], ["far", "遠い区画"]].forEach(([v, label]) => {
+      const b = document.createElement("button");
+      b.className = "tiny " + (cur === v ? "sel" : "");
+      b.textContent = label;
+      b.onclick = () => { state.plan.equipment[e.id] = v; renderPrep(); };
+      wrap.appendChild(b);
+    });
+    row.appendChild(wrap);
+    eq.appendChild(row);
+  });
+
+  const mb = $("members");
+  mb.innerHTML = CONFIG.staff
+    .map((s) => `<div class="row"><div><div class="name">${s.name}</div>
+      <div class="meta">${s.home}担当・${s.tag}${s.float ? "（毎ターン行き先を選べる）" : ""}</div></div>
+      <div class="num">${s.float ? "応援" : s.home}</div></div>`)
+    .join("");
+}
+
+function startShift() {
+  state.sim = createShift(state.shiftIdx);
+  state.plan.assignments = [];
+  for (let t = 0; t < CONFIG.turns; t++) {
+    const a = {};
+    CONFIG.staff.forEach((s) => (a[s.id] = s.home));
+    state.plan.assignments.push(a);
+  }
+  state.selected = null;
+  state.lastResult = null;
+  $("runShift").textContent = CONFIG.shifts[state.shiftIdx].name;
+  $("flow").textContent = "";
+  $("assignHint").textContent = "応援を動かす人をタップ → 行き先をタップ";
+  show("run");
+  renderRun();
+}
+
+function currentAssign() {
+  return state.plan.assignments[state.sim.turn] || {};
+}
+
+function renderRun() {
+  const t = state.sim.turn + 1;
+  $("runTurn").textContent = `${t} / ${CONFIG.turns} ターン`;
+  const cap = capacities(state.plan, t);
+  const wave = state.sim.shift.waves[t - 1] || 0;
+  $("runScore").textContent = state.sim.done.filter((p) => p.shippedAt - p.arrived <= CONFIG.deadlineTurns).length;
+
+  const wrap = $("stages");
+  wrap.innerHTML = "";
+  STAGES.forEach((stage, i) => {
+    const q = state.sim.queues[stage].length;
+    const c = cap[stage];
+    const over = q > c;
+    const el = document.createElement("div");
+    el.className = "stage" + (over ? " hot" : "");
+    const pct = Math.min(100, c ? Math.round((q / Math.max(c, 1)) * 100) : 0);
+    el.innerHTML = `<div class="row"><div>
+        <div class="name">${stage}${stage === "入荷" && wave ? `（今回+${wave}）` : ""}</div>
+        <div class="meta">処理上限 ${c} 個 / ターン</div></div>
+        <div class="num">${q}</div></div>
+        <div class="bar ${over ? "over" : ""}"><i style="width:${pct}%"></i></div>`;
+    wrap.appendChild(el);
+  });
+
+  const chips = $("staffChips");
+  chips.innerHTML = "";
+  CONFIG.staff.forEach((s) => {
+    const b = document.createElement("button");
+    b.className = "chip" + (state.selected === s.id ? " sel" : "");
+    b.innerHTML = `${s.name}<small>${currentAssign()[s.id] || s.home}</small>`;
+    b.onclick = () => { state.selected = s.id; renderRun(); };
+    chips.appendChild(b);
+  });
+
+  if (state.selected) {
+    const hint = $("assignHint");
+    hint.textContent = "行き先をタップ（" + CONFIG.staff.find((s) => s.id === state.selected).name + "）";
+    const row = document.createElement("div");
+    row.className = "chips";
+    STAGES.forEach((st) => {
+      const b = document.createElement("button");
+      b.className = "tiny";
+      b.textContent = st + "へ";
+      b.onclick = () => {
+        currentAssign()[state.selected] = st;
+        state.selected = null;
+        renderRun();
+      };
+      row.appendChild(b);
+    });
+    $("staffChips").appendChild(row);
+  }
+}
+
+function step() {
+  if (state.sim.turn >= CONFIG.turns) return;
+  const t = state.sim.turn + 1;
+  const before = TOTALS();
+  const entry = stepShift(state.sim, state.plan);
+  const parts = STAGES.map((s) => `${s}${entry.moved[s]}`);
+  $("flow").textContent = `T${entry.turn}: ${parts.join(" → ")}${entry.chain ? ` ／ 雪崩 ${entry.chain}個が一気に流れた` : ""}`;
+  $("runScore").textContent = state.sim.done.filter((p) => p.shippedAt - p.arrived <= CONFIG.deadlineTurns).length;
+  if (state.sim.turn >= CONFIG.turns) {
+    state.lastResult = finishShift(state.sim);
+    setTimeout(() => renderSettle(), 420);
+  } else {
+    renderRun();
+  }
+}
+
+function TOTALS() {
+  return STAGES.reduce((a, s) => a + state.sim.queues[s].length, 0);
+}
+
+function renderSettle() {
+  const r = state.lastResult;
+  $("stOnTime").textContent = `${r.shippedOnTime} / ${r.total}`;
+  $("stLeft").textContent = `${r.leftover}`;
+  const max = Math.max(1, ...r.heatmap.flat());
+  const heat = $("heat");
+  heat.innerHTML = `<div class="h"></div>` + r.heatmap.map((_, i) => `<div class="h">T${i + 1}</div>`).join("");
+  STAGES.forEach((stage, si) => {
+    heat.appendChild(Object.assign(document.createElement("div"), { className: "h", textContent: stage }));
+    r.heatmap.forEach((row) => {
+      const v = row[si];
+      const d = document.createElement("div");
+      d.className = "v" + (v >= max * 0.66 && v > 0 ? " hi" : "");
+      d.textContent = v;
+      heat.appendChild(d);
+    });
+  });
+  $("diag").textContent = diagnose(r);
+  $("rewardOut").textContent = "";
+  $("next").style.display = state.shiftIdx < CONFIG.shifts.length - 1 ? "" : "none";
+  show("settle");
+}
+
+$("start").onclick = startShift;
+$("go").onclick = step;
+$("undo").onclick = () => {
+  const a = currentAssign();
+  CONFIG.staff.forEach((s) => (a[s.id] = s.home));
+  state.selected = null;
+  renderRun();
+};
+$("retry").onclick = startShift;
+$("next").onclick = () => { state.shiftIdx += 1; renderPrep(); show("prep"); };
+$("reward").onclick = () => {
+  $("rewardOut").textContent = "リワード広告（想定）: 診断に「どの工程を何個減らせば間に合うか」の1行を追加表示。";
+};
+
+renderPrep();
+show("prep");
+
+// 画面確認用: index.html?auto=run / ?auto=settle でその画面を直接開く
+const auto = new URLSearchParams(location.search).get("auto");
+if (auto === "run") {
+  startShift();
+} else if (auto === "settle") {
+  state.plan.equipment = { e1: "far", e2: "far" };
+  startShift();
+  for (let i = 0; i < CONFIG.turns; i++) step();
+}
+
+</script>
+</body>
+</html>
