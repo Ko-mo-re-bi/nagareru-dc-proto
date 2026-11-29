@@ -7,7 +7,7 @@ export const DT = 0.1; // 秒/ティック
 export const RUN_SECONDS = 150; // 設計例: 稼働150秒（準備・精算を足して約3分）
 
 export const CONFIG = {
-  baseRate: { 入荷: 2.0, 仕分け: 0.85, 梱包: 0.7, 出荷: 1.1 }, // 個/秒
+  baseRate: { 入荷: 2.0, 仕分け: 0.85, 梱包: 0.7, 出荷: 1.5 }, // 個/秒
   staffHomeBonus: 0.35, // 得意工程で働く固定スタッフ
   staffAwayBonus: 0.2,
   floatRate: 0.5, // 応援（林）: どこでも同じ
@@ -31,27 +31,27 @@ export const SHIFTS = [
   {
     id: 1, name: "第1シフト 朝", seed: 1101,
     waves: [
-      { tMin: 8, tMax: 18, size: "中", n: 78, gap: 0.2 },
-      { tMin: 55, tMax: 70, size: "少", n: 52, gap: 0.26 },
-      { tMin: 100, tMax: 115, size: "中", n: 70, gap: 0.2 },
+      { tMin: 8, tMax: 18, size: "中", n: 88, gap: 0.18 },
+      { tMin: 55, tMax: 70, size: "少", n: 58, gap: 0.24 },
+      { tMin: 100, tMax: 115, size: "中", n: 78, gap: 0.18 },
     ],
     fault: { stage: "梱包", tMin: 60, tMax: 90 },
   },
   {
     id: 2, name: "第2シフト 昼", seed: 2202,
     waves: [
-      { tMin: 5, tMax: 12, size: "多", n: 74, gap: 0.16 },
-      { tMin: 60, tMax: 75, size: "中", n: 54, gap: 0.24 },
-      { tMin: 105, tMax: 120, size: "少", n: 36, gap: 0.34 },
+      { tMin: 5, tMax: 12, size: "多", n: 82, gap: 0.15 },
+      { tMin: 60, tMax: 75, size: "中", n: 60, gap: 0.22 },
+      { tMin: 105, tMax: 120, size: "少", n: 40, gap: 0.3 },
     ],
     fault: { stage: "仕分け", tMin: 70, tMax: 100 },
   },
   {
     id: 3, name: "第3シフト 夕", seed: 3303,
     waves: [
-      { tMin: 10, tMax: 20, size: "中", n: 54, gap: 0.24 },
-      { tMin: 50, tMax: 62, size: "多", n: 72, gap: 0.18 },
-      { tMin: 95, tMax: 110, size: "多", n: 66, gap: 0.18 },
+      { tMin: 10, tMax: 20, size: "中", n: 60, gap: 0.22 },
+      { tMin: 50, tMax: 62, size: "多", n: 80, gap: 0.16 },
+      { tMin: 95, tMax: 110, size: "多", n: 74, gap: 0.16 },
     ],
     fault: { stage: "出荷", tMin: 55, tMax: 80 },
   },
@@ -160,7 +160,7 @@ export function tick(run) {
       run.pendingGap -= dt;
       if (run.pendingGap <= 0) {
         run.pendingWave -= 1;
-        const due = run.t + 26; // 設計例: 到着から26秒以内に出荷で「期限内」
+        const due = run.t + 23; // 設計例: 到着から23秒以内に出荷で「期限内」
         run.parcels.push({ due, shippedAt: null });
         run.queues["入荷"] += 1;
         run.pendingGap = w.gap;

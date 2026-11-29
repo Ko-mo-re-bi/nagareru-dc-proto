@@ -93,6 +93,7 @@ function loop(ts) {
 
 function renderRun() {
   const r = state.run;
+  state.prevQ = state.prevQ || {};
   const left = Math.max(0, RUN_SECONDS - r.t);
   $("runClock").textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
   $("timeFill").style.width = `${(r.t / RUN_SECONDS) * 100}%`;
@@ -112,6 +113,14 @@ function renderRun() {
         <div class="meta">処理 ${c.toFixed(1)}個/秒｜タップで応援</div></div>
         <div class="q">${q}</div></div>
       <div class="bar ${over ? "over" : ""}"><i style="width:${Math.min(100, (q / Math.max(1, c * 10)) * 100)}%"></i></div>`;
+    const prev = state.prevQ[st];
+    if (prev !== undefined && prev - q >= 4) {
+      el.classList.add("flash");
+      const n = prev - q;
+      $("toast").textContent = `${st}が${n}個はけた`;
+      setTimeout(() => el.classList.remove("flash"), 700);
+    }
+    state.prevQ[st] = q;
     el.onclick = () => {
       const ok = sendFloat(r, st);
       if (ok) {
@@ -125,6 +134,7 @@ function renderRun() {
   });
 
   const f = faultState(r);
+  state.prevQ = STAGES.reduce((acc, s) => (acc[s] = r.queues[s], acc), {});
   const nextWave = r.schedule.waves.find((w) => w.start > r.t && w.start - r.t < 6);
   const b = $("banner");
   if (f) {
