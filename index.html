@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ながれる！配送センター v0.3</title>
+<title>ながれる！配送センター v0.4</title>
 <style>
   :root{
     --bg:#f6f6f2; --panel:#ffffff; --ink:#1c1c1a; --muted:#585851;
@@ -53,14 +53,16 @@
 <body>
 <div class="phone">
   <div class="top">
-    <div><div class="title">ながれる！配送センター</div><div class="sub" id="sub">v0.3 2Dフロア</div></div>
+    <div><div class="title">ながれる！配送センター</div><div class="sub" id="sub">v0.4 業務プロセス版</div></div>
     <div class="badge" id="badge">準備</div>
   </div>
 
   <section class="screen on" id="s-prep">
     <h2>シフト</h2><div class="block" id="shifts"></div>
     <h2>需要予報（時刻は幅・量は目安）</h2><div class="block" id="forecast"></div>
-    <h2>設備の置き場所</h2><div class="block" id="equip"></div>
+    <h2>摘み方（ピッキング方式）</h2><div class="block" id="pickModes"></div>
+    <h2>検品</h2><div class="block" id="inspectModes"></div>
+    <h2>設備（予算1・なしも可）</h2><div class="block" id="equipPick"></div>
     <div class="foot"><button class="primary" id="start">稼働開始（150秒）</button></div>
     <div class="plan">広告なしプラン（買い切り・価格未定）: シフト間の広告枠とリワード導線を消します。</div>
   </section>
@@ -73,6 +75,14 @@
     <div class="timebar"><i id="timeFill"></i></div>
     <div class="row"><div class="meta">期限内</div><div class="num" id="runOnTime">0</div></div>
     <div class="row"><div class="meta">遅れ回収</div><div class="num" id="runLate">0</div></div>
+    <div class="row"><div class="meta">誤出荷</div><div class="num" id="runMis">0</div></div>
+    <div class="block" style="padding:8px 10px">
+      <div class="row"><span class="meta" id="truckLabel">次の便</span><span class="num" id="truckClock">--</span></div>
+      <div class="row"><span class="meta">摘み方</span><span id="pickNow">シングル</span></div>
+      <div class="row"><span class="meta">検品</span><span id="inspectNow">通常</span></div>
+      <div class="row"><span class="meta">切替（残り）</span><span id="switchLeft">2</span></div>
+    </div>
+    <div class="strip" id="modeBtns"></div>
     <div class="banner" id="banner">工程をタップすると応援を送ります（移動に2秒）</div>
     <canvas id="floor" height="352"></canvas>
     <div class="legend">
@@ -89,6 +99,8 @@
     <div class="block">
       <div class="row"><span class="meta">期限内に出荷</span><span class="num" id="stOnTime">0</span></div>
       <div class="row"><span class="meta">遅れて回収</span><span class="num" id="stLate">0</span></div>
+      <div class="row"><span class="meta">誤出荷</span><span class="num" id="stMis">0</span></div>
+      <div class="row"><span class="meta">検品で止めた</span><span class="num" id="stCaught">0</span></div>
       <div class="row"><span class="meta">未出荷</span><span class="num" id="stUn">0</span></div>
       <div class="row"><span class="meta">スコア</span><span class="num" id="stScore">0</span></div>
     </div>
@@ -104,66 +116,84 @@
   </section>
 </div>
 <script>
-// ながれる！配送センター v0.2 — リアルタイム・コア（案A）
-// 稼働は止まらない。プレイヤーの動詞は「工程をタップして応援（林）を送る」だけ。
-// 決定論: シード固定。乱数は「外から来る条件」だけに使い、介入のたびに引き直さない。
+// ながれる！配送センター v0.4 — 案B（方式選択）＋設備投資
+// 4工程: 入荷 → 仕分け → 梱包(検品) → 出荷(積込)
+// プレイヤーの判断: 準備で「摘み方」「検品」「設備」/ 稼働中に「切替（2回まで）」「応援」「優先便の枠」
 
 const STAGES = ["入荷", "仕分け", "梱包", "出荷"];
-const DT = 0.1; // 秒/ティック
-const RUN_SECONDS = 150; // 設計例: 稼働150秒（準備・精算を足して約3分）
+const DT = 0.1;
+const RUN_SECONDS = 150;
+
+const MODES = {
+  pick: {
+    single: { name: "シングル", rate: 0.78, error: 0.02, waveRelease: false, note: "1注文ずつ。遅いが混ざらない" },
+    batch: { name: "バッチ", rate: 1.15, error: 0.12, waveRelease: false, note: "まとめ摘み。速いが混入する" },
+    wave: { name: "ウェーブ", rate: 0.95, error: 0.06, waveRelease: true, note: "便単位で解放。揃うが解放待ちが出る" },
+  },
+  inspect: {
+    normal: { name: "通常検品", rateMul: 1.0, catchRate: 0.25, note: "速いが疑義を見逃す" },
+    extra: { name: "追加検品", rateMul: 0.62, catchRate: 0.92, note: "遅いが止められる" },
+  },
+};
+
+const EQUIPMENT = {
+  none: { name: "なし", cost: 0, sortMul: 1.0, catchBonus: 0, note: "人手のみ" },
+  dps: { name: "DPS（棚ランプ）", cost: 1, sortMul: 1.22, catchBonus: 0, note: "摘み違いが減る（速度+22%）" },
+  das: { name: "DAS（仕分けランプ）", cost: 1, sortMul: 1.0, dasMul: 1.35, catchBonus: 0, note: "振り分けが速い（仕分け+35%）" },
+  weight: { name: "重量検品", cost: 1, sortMul: 1.0, catchBonus: 0.35, note: "疑義の検出力+35%" },
+};
+const BUDGET = 1; // 設計例: 設備は1つだけ買える
 
 const CONFIG = {
-  baseRate: { 入荷: 2.0, 仕分け: 0.85, 梱包: 0.7, 出荷: 1.5 }, // 個/秒
-  staffHomeBonus: 0.35, // 得意工程で働く固定スタッフ
-  staffAwayBonus: 0.2,
-  floatRate: 0.5, // 応援（林）: どこでも同じ
-  travelSeconds: 2.0, // 応援の移動時間（移動中は働けない）
-  equipment: [
-    { id: "e1", name: "仕分け機", stage: "仕分け", near: 0.5, far: 0 },
-    { id: "e2", name: "梱包台", stage: "梱包", near: 0.4, far: 0 },
-  ],
+  baseRate: { 入荷: 2.4, 仕分け: 0.6, 梱包: 1.6, 出荷: 1.3 },
+  staffHomeBonus: 0.3,
+  floatRate: 0.45,
+  travelSeconds: 2.0,
   staff: [
     { id: "s1", name: "佐野", home: "入荷", tag: "荷受けが早い" },
     { id: "s2", name: "三上", home: "仕分け", tag: "検品が得意" },
     { id: "s3", name: "小田", home: "梱包", tag: "梱包が早い" },
     { id: "s4", name: "林", home: "出荷", tag: "どこでも応援", float: true },
   ],
-  score: { onTime: 10, recovered: 3 }, // 期限内と、遅れてでも回収した荷物
+  score: { onTime: 10, recovered: 3, misShip: 80 },
+  modeSwitchLimit: 2, // 稼働中の方式切替は2回
+  bays: 2,
 };
 
-// シフト定義: 到着の波（開始時刻の幅・量の目安・実値はシードで決まる）
-// 予報は「時刻は幅、量は少・中・多」。実値は band の中でシードが決める。
+// シフト: 便（トラック出発）と注文の波
 const SHIFTS = [
   {
-    id: 1, name: "第1シフト 朝", seed: 1101,
+    id: 1, name: "第1シフト 朝", seed: 4101,
+    trucks: [{ at: 55, name: "便A" }, { at: 100, name: "便B" }, { at: 145, name: "便C" }],
     waves: [
-      { tMin: 8, tMax: 18, size: "中", n: 88, gap: 0.18 },
-      { tMin: 55, tMax: 70, size: "少", n: 58, gap: 0.24 },
-      { tMin: 100, tMax: 115, size: "中", n: 78, gap: 0.18 },
+      { start: 6, end: 26, n: 70, size: "中", suspect: 4 },
+      { start: 60, end: 80, n: 60, size: "少", suspect: 3 },
+      { start: 104, end: 126, n: 70, size: "中", suspect: 4 },
     ],
-    fault: { stage: "梱包", tMin: 60, tMax: 90 },
+    fault: { stage: "梱包", tMin: 70, tMax: 95 },
   },
   {
-    id: 2, name: "第2シフト 昼", seed: 2202,
+    id: 2, name: "第2シフト 昼", seed: 4202,
+    trucks: [{ at: 50, name: "便A" }, { at: 92, name: "便B" }, { at: 138, name: "便C" }],
     waves: [
-      { tMin: 5, tMax: 12, size: "多", n: 82, gap: 0.15 },
-      { tMin: 60, tMax: 75, size: "中", n: 60, gap: 0.22 },
-      { tMin: 105, tMax: 120, size: "少", n: 40, gap: 0.3 },
+      { start: 4, end: 24, n: 80, size: "多", suspect: 5 },
+      { start: 58, end: 78, n: 60, size: "中", suspect: 3 },
+      { start: 102, end: 124, n: 50, size: "少", suspect: 3 },
     ],
-    fault: { stage: "仕分け", tMin: 70, tMax: 100 },
+    fault: { stage: "仕分け", tMin: 65, tMax: 90 },
   },
   {
-    id: 3, name: "第3シフト 夕", seed: 3303,
+    id: 3, name: "第3シフト 夕", seed: 4303,
+    trucks: [{ at: 55, name: "便A" }, { at: 95, name: "便B" }, { at: 140, name: "便C" }],
     waves: [
-      { tMin: 10, tMax: 20, size: "中", n: 60, gap: 0.22 },
-      { tMin: 50, tMax: 62, size: "多", n: 80, gap: 0.16 },
-      { tMin: 95, tMax: 110, size: "多", n: 74, gap: 0.16 },
+      { start: 8, end: 28, n: 65, size: "中", suspect: 4 },
+      { start: 52, end: 72, n: 75, size: "多", suspect: 4 },
+      { start: 100, end: 122, n: 70, size: "多", suspect: 4 },
     ],
-    fault: { stage: "出荷", tMin: 55, tMax: 80 },
+    fault: { stage: "出荷", tMin: 60, tMax: 85 },
   },
 ];
 
-// --- 決定的な擬似乱数 ---
 function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
@@ -177,54 +207,65 @@ function mulberry32(seed) {
 function buildSchedule(shift) {
   const rnd = mulberry32(shift.seed);
   const waves = shift.waves.map((w) => {
-    const start = w.tMin + rnd() * (w.tMax - w.tMin);
-    const gap = w.gap * (0.85 + rnd() * 0.3);
-    return { start, gap, n: w.n, size: w.size, tMin: w.tMin, tMax: w.tMax };
+    const start = w.start + rnd() * 6;
+    const gap = (w.end - w.start) / w.n;
+    return { ...w, start, gap, suspectAt: new Set(pickSuspect(rnd, w.n, w.suspect)) };
   });
   const faultAt = shift.fault.tMin + rnd() * (shift.fault.tMax - shift.fault.tMin);
-  return { waves, fault: { stage: shift.fault.stage, at: faultAt, taper: 3, dur: 8 } };
+  return { waves, fault: { stage: shift.fault.stage, at: faultAt, taper: 3, dur: 8 }, rnd };
 }
 
-// 状態
+function pickSuspect(rnd, n, count) {
+  const out = new Set();
+  while (out.size < count) out.add(Math.floor(rnd() * n));
+  return [...out];
+}
+
 function createRun(shiftIndex, plan) {
   const shift = SHIFTS[shiftIndex];
-  const schedule = buildSchedule(shift);
+  const sched = buildSchedule(shift);
   return {
-    shiftIndex, shift, schedule, plan,
+    shiftIndex, shift, sched, plan,
     t: 0,
+    orderSeq: 0,
+    orders: [],           // {id, stage, due(便), suspect, caught, misShipped, shippedAt}
     queues: { 入荷: 0, 仕分け: 0, 梱包: 0, 出荷: 0 },
     carry: { 入荷: 0, 仕分け: 0, 梱包: 0, 出荷: 0 },
-    floatAt: "出荷",   // 現在地
-    floatTravel: 0,    // 残り移動秒（>0 の間は働けない）
-    pendingWave: 0,    // 未投入の荷物
-    pendingGap: 0,
-    waveIdx: 0,
-    parcels: [],       // {due, shippedAt|null}
-    onTime: 0, late: 0, unshipped: 0,
+    floatAt: "出荷", floatTravel: 0,
+    waveIdx: 0, pending: 0, pendingGap: 0, started: false, waveClock: 0,
+    modeSwitches: 0,
+    truckIdx: 0, trucks: shift.trucks.map((t) => ({ ...t, loaded: 0, late: 0 })),
+    priorityTruck: null,
+    counts: { onTime: 0, recovered: 0, unshipped: 0, misShip: 0, caught: 0, heldBack: 0 },
     log: [],
   };
 }
 
-function forecastText(shift) {
-  return shift.waves
-    .map((w) => `${w.size}（${w.tMin}〜${w.tMax}秒）`)
-    .join(" / ");
-}
+function modeOf(run) { return MODES.pick[run.plan.pick]; }
+function inspectOf(run) { return MODES.inspect[run.plan.inspect]; }
+function equipOf(run) { return EQUIPMENT[run.plan.equipment] || EQUIPMENT.none; }
 
 function rates(run) {
   const cap = { ...CONFIG.baseRate };
-  for (const e of CONFIG.equipment) {
-    if ((run.plan.equipment[e.id] || "far") === "near") cap[e.stage] += e.near;
-  }
   for (const s of CONFIG.staff) {
-    if (s.float) {
-      if (run.floatTravel <= 0) cap[run.floatAt] += CONFIG.floatRate;
-    } else {
-      cap[s.home] += CONFIG.staffHomeBonus;
-    }
+    if (s.float) { if (run.floatTravel <= 0) cap[run.floatAt] += CONFIG.floatRate; }
+    else cap[s.home] += CONFIG.staffHomeBonus;
   }
-  // 故障（予兆3秒つき）
-  const f = run.schedule.fault;
+  const eq = equipOf(run);
+  const pick = modeOf(run);
+  if (pick.waveRelease) {
+    const nextTruck = run.trucks[run.truckIdx];
+    const open = nextTruck && nextTruck.at - run.t <= 30;
+    if (!open) cap["入荷"] = 0; // ウェーブは便に合わせて解放する
+  }
+  // 仕分け＝摘み。方式の速度、DPS/DASの効果
+  cap["仕分け"] *= pick.rate;
+  cap["仕分け"] *= eq.sortMul;
+  if (run.plan.equipment === "das") cap["仕分け"] *= eq.dasMul;
+  // 梱包＝検品。追加検品は遅い
+  cap["梱包"] *= inspectOf(run).rateMul;
+  // 故障
+  const f = run.sched.fault;
   const dt = run.t - f.at;
   if (dt >= -f.taper && dt < 0) cap[f.stage] *= 0.85;
   else if (dt >= 0 && dt < f.dur) cap[f.stage] *= 0.5;
@@ -232,7 +273,7 @@ function rates(run) {
 }
 
 function faultState(run) {
-  const f = run.schedule.fault;
+  const f = run.sched.fault;
   const dt = run.t - f.at;
   if (dt >= -f.taper && dt < 0) return { stage: f.stage, phase: "予兆", left: -dt };
   if (dt >= 0 && dt < f.dur) return { stage: f.stage, phase: "故障中", left: f.dur - dt };
@@ -240,7 +281,6 @@ function faultState(run) {
   return null;
 }
 
-// プレイヤーの唯一の操作: 応援を送る
 function sendFloat(run, stage) {
   if (stage === run.floatAt && run.floatTravel <= 0) return false;
   run.floatAt = stage;
@@ -249,99 +289,151 @@ function sendFloat(run, stage) {
   return true;
 }
 
+function switchMode(run, kind, value) {
+  if (run.modeSwitches >= CONFIG.modeSwitchLimit) return false;
+  if (run.plan[kind] === value) return false;
+  run.plan[kind] = value;
+  run.modeSwitches += 1;
+  run.log.push({ t: run.t, action: "switch", kind, value });
+  return true;
+}
+
+function setPriorityTruck(run, idx) {
+  run.priorityTruck = idx;
+  run.log.push({ t: run.t, action: "priority", idx });
+}
+
+function currentTruck(run) {
+  return run.trucks[run.truckIdx] || null;
+}
+
 function tick(run) {
   if (run.t >= RUN_SECONDS) return;
   run.t = Math.round((run.t + DT) * 10) / 10;
   const dt = DT;
-
   if (run.floatTravel > 0) run.floatTravel = Math.max(0, run.floatTravel - dt);
 
-  // 到着（波）
-  const w = run.schedule.waves[run.waveIdx];
-  if (w) {
-    if (run.pendingWave === 0 && run.t >= w.start && run.queues["入荷"] === 0 && !run._started) {
-      run.pendingWave = w.n; run._started = true;
+  // 便の出発
+  const truck = currentTruck(run);
+  if (truck && run.t >= truck.at) {
+    // 出荷待ちの荷を積む（間に合った分）
+    const loaded = run.orders.filter((o) => o.stage === "出荷" && o.due === truck.name);
+    loaded.forEach((o) => {
+      o.stage = "shipped"; o.shippedAt = run.t;
+      run.counts.onTime += 1;
+      if (o.suspect && !o.caught) run.counts.misShip += 1;
+    });
+    run.queues["出荷"] = Math.max(0, run.queues["出荷"] - loaded.length);
+    // 残りは次便へ（遅れ回収）
+    const left = run.orders.filter((o) => o.stage !== "shipped" && o.stage !== "lost");
+    run.truckIdx += 1;
+    const next = currentTruck(run);
+    if (next) {
+      left.forEach((o) => { if (o.due === truck.name) o.due = next.name; });
+    } else {
+      left.forEach((o) => { if (o.due === truck.name) { o.stage = "lost"; } });
+      const lost = run.orders.filter((o) => o.stage === "lost").length;
+      run.counts.unshipped = lost;
     }
-    if (run._started && run.pendingWave > 0) {
+  }
+
+  // 入荷（注文の発注）
+  const w = run.sched.waves[run.waveIdx];
+  if (w) {
+    if (!run.started && run.t >= w.start) { run.started = true; run.pending = w.n; run.pendingGap = 0; }
+    if (run.started && run.pending > 0) {
       run.pendingGap -= dt;
       if (run.pendingGap <= 0) {
-        run.pendingWave -= 1;
-        const due = run.t + 23; // 設計例: 到着から23秒以内に出荷で「期限内」
-        run.parcels.push({ due, shippedAt: null });
+        const idxInWave = w.n - run.pending;
+        run.pending -= 1;
+        const dueIdx = Math.min(run.trucks.length - 1, Math.max(run.truckIdx, 0));
+        run.orders.push({
+          id: ++run.orderSeq, stage: "入荷", due: run.trucks[dueIdx].name,
+          suspect: w.suspectAt.has(idxInWave), caught: false,
+        });
         run.queues["入荷"] += 1;
         run.pendingGap = w.gap;
       }
     }
-    if (run._started && run.pendingWave === 0) {
-      run.waveIdx += 1; run._started = false; run.pendingGap = 0;
-    }
+    if (run.started && run.pending === 0) { run.waveIdx += 1; run.started = false; }
   }
 
   const cap = rates(run);
-  for (let i = 0; i < STAGES.length; i++) {
+  for (let i = 0; i < STAGES.length - 1; i++) { // 出荷は便で積むまで保持する
     const st = STAGES[i];
     run.carry[st] += cap[st] * dt;
     let move = Math.floor(run.carry[st]);
     if (move <= 0) continue;
     move = Math.min(move, run.queues[st]);
+    if (move <= 0) continue;
     run.carry[st] -= move;
     run.queues[st] -= move;
-    if (i < STAGES.length - 1) {
-      run.queues[STAGES[i + 1]] += move;
-    } else {
-      // 出荷: 先頭から期限判定
-      let n = move;
-      const shipped = [];
-      while (n > 0 && run.parcels.length) {
-        const p = run.parcels.find((x) => x.shippedAt === null);
-        if (!p) break;
-        p.shippedAt = run.t;
-        if (p.shippedAt <= p.due) run.onTime += 1; else run.late += 1;
-        shipped.push(p);
-        n -= 1;
+
+    const inStage = run.orders.filter((o) => o.stage === st);
+    const slice = inStage.slice(0, move);
+    for (const o of slice) {
+      if (st === "梱包") {
+        // 検品: 疑義の検出
+        const eq = equipOf(run);
+        const ins = inspectOf(run);
+        const catchRate = Math.min(0.98, ins.catchRate + (run.plan.equipment === "weight" ? eq.catchBonus : 0));
+        if (o.suspect && !o.caught) {
+          // 疑義を見つけたら手戻り（時間を食う）＝その場で止める
+          if (mulberry32((o.id * 7919) ^ 13)() < catchRate) {
+            o.caught = true;
+            run.counts.caught += 1;
+            run.counts.heldBack += 1;
+            o.stage = "仕分け"; // 手戻り
+            run.queues["仕分け"] += 1;
+            continue;
+          }
+        }
+        o.stage = "出荷"; run.queues["出荷"] += 1;
+      } else {
+        const nxt = STAGES[i + 1];
+        o.stage = nxt; run.queues[nxt] += 1;
       }
     }
   }
 }
 
 function finish(run) {
-  const pending = run.parcels.filter((p) => p.shippedAt === null).length;
-  run.unshipped = pending + run.queues["入荷"] + run.queues["仕分け"] + run.queues["梱包"] + run.queues["出荷"];
-  const score = run.onTime * CONFIG.score.onTime + run.late * CONFIG.score.recovered;
+  const shipped = run.orders.filter((o) => o.stage === "shipped");
+  const unshipped = run.orders.filter((o) => o.stage !== "shipped").length;
+  const onTime = run.counts.onTime + run.counts.recovered;
+  const score = onTime * CONFIG.score.onTime - unshipped * CONFIG.score.recovered - run.counts.misShip * CONFIG.score.misShip;
   return {
-    shift: run.shift.name, onTime: run.onTime, late: run.late, unshipped: run.unshipped,
-    total: run.parcels.length, score, log: run.log,
-    recoveryRate: run.late + run.onTime ? Math.round((run.late / (run.late + run.onTime)) * 100) : 0,
+    shift: run.shift.name,
+    onTime, misShip: run.counts.misShip, caught: run.counts.caught,
+    unshipped, total: run.orders.length, score,
+    heldBack: run.counts.heldBack,
+    log: run.log,
   };
 }
 
-function runToEnd(shiftIndex, plan, onTick) {
-  const run = createRun(shiftIndex, plan);
-  while (run.t < RUN_SECONDS) {
-    tick(run);
-    if (onTick) onTick(run);
-  }
-  return { run, result: finish(run) };
+function diagnoseRun(result, run) {
+  const parts = [];
+  parts.push(`摘み方${modeOf(run).name}・${inspectOf(run).name}・設備${equipOf(run).name}`);
+  if (result.misShip > 0) parts.push(`誤出荷${result.misShip}件（検品で止めたのは${result.caught}件）`);
+  if (result.unshipped > 0) parts.push(`未出荷${result.unshipped}件`);
+  const sw = run.log.filter((x) => x.action === "switch").length;
+  parts.push(`稼働中の切替${sw}回`);
+  return parts.join("。") + "。";
 }
 
-function diagnoseRun(result, run) {
-  const l = result.log || [];
-  const sends = l.length;
-  const stages = {};
-  l.forEach((x) => (stages[x.stage] = (stages[x.stage] || 0) + 1));
-  const top = Object.entries(stages).sort((a, b) => b[1] - a[1])[0];
-  const fault = run ? run.schedule.fault : null;
-  const sendsBeforeFault = fault ? l.filter((x) => x.t < fault.at).length : 0;
-  const parts = [];
-  parts.push(`応援を${sends}回送った${top ? `（最多は${top[0]}に${top[1]}回）` : ""}`);
-  if (fault) {
-    parts.push(sendsBeforeFault > 0
-      ? `${fault.stage}の故障（${Math.round(fault.at)}秒）より前に${sendsBeforeFault}回動かしていた`
-      : `${fault.stage}の故障（${Math.round(fault.at)}秒）に備える動きがなかった`);
+// ---- 検証用ポリシー ----
+function planOf(pick, inspect, equipment) {
+  return { pick, inspect, equipment };
+}
+
+function runToEnd(shiftIndex, plan, policy) {
+  const run = createRun(shiftIndex, plan);
+  let last = -99;
+  while (run.t < RUN_SECONDS) {
+    if (policy && run.t - last >= 0.5) { policy(run); last = run.t; }
+    tick(run);
   }
-  if (result.late > 0) parts.push(`遅れて回収${result.late}個`);
-  if (result.unshipped > 0) parts.push(`未出荷${result.unshipped}個`);
-  return parts.join("。") + "。";
+  return { run, result: finish(run) };
 }
 
 </script>
@@ -626,13 +718,31 @@ function drawRacks(ctx, geo) {
 
 </script>
 <script>
-// ながれる！配送センター v0.3 — 2DフロアUI層（core_real.js + floor.js）
+// ながれる！配送センター v0.4 — 案B（方式選択）＋設備投資のUI層
 const $ = (id) => document.getElementById(id);
-const S = { shiftIdx: 0, equipment: { e1: "far", e2: "far" }, run: null, floor: null, raf: null, acc: 0, last: 0, startedAt: 0, endedAt: 0, finished: false, speed: 1, prevQ: {}, fps: { frames: 0, t0: 0, value: 0 } };
+const S = {
+  shiftIdx: 0, plan: { pick: "single", inspect: "normal", equipment: "none" },
+  run: null, floor: null, raf: null, acc: 0, last: 0, startedAt: 0, endedAt: 0, finished: false, speed: 1,
+  fps: { frames: 0, t0: 0, value: 0 }, selection: "pick",
+};
 
 function show(name) {
   ["prep", "run", "settle"].forEach((k) => $("s-" + k).classList.toggle("on", k === name));
   $("badge").textContent = name === "prep" ? "準備" : name === "run" ? "稼働" : "精算";
+}
+
+function btnRow(items, current, onPick) {
+  const wrap = document.createElement("div");
+  wrap.style.display = "flex"; wrap.style.gap = "6px"; wrap.style.flexWrap = "wrap";
+  items.forEach(([value, label, note]) => {
+    const b = document.createElement("button");
+    b.className = "tiny " + (current === value ? "sel" : "");
+    b.style.flex = "1 1 46%";
+    b.innerHTML = `${label}${note ? `<small style="display:block;font-size:11px;color:#585851;font-weight:400">${note}</small>` : ""}`;
+    b.onclick = () => onPick(value);
+    wrap.appendChild(b);
+  });
+  return wrap;
 }
 
 function renderPrep() {
@@ -640,45 +750,40 @@ function renderPrep() {
   const wrap = document.createElement("div"); wrap.style.display = "flex"; wrap.style.gap = "8px";
   SHIFTS.forEach((s, i) => {
     const b = document.createElement("button");
-    b.className = "tiny " + (i === S.shiftIdx ? "sel" : "");
-    b.style.flex = "1"; b.textContent = s.name;
-    b.onclick = () => { S.shiftIdx = i; renderPrep(); };
+    b.className = "tiny " + (i === S.shiftIdx ? "sel" : ""); b.style.flex = "1";
+    b.textContent = s.name; b.onclick = () => { S.shiftIdx = i; renderPrep(); };
     wrap.appendChild(b);
   });
   sh.appendChild(wrap);
 
-  const s = SHIFTS[S.shiftIdx];
-  $("forecast").innerHTML = s.waves.map((w) =>
-    `<div class="row"><div><div class="name">${w.size}（量の目安）</div>
-     <div class="meta">${w.tMin}〜${w.tMax}秒の間に到着</div></div><div class="meta">約${w.n}個</div></div>`).join("");
+  const sh0 = SHIFTS[S.shiftIdx];
+  $("forecast").innerHTML = sh0.waves.map((w) =>
+    `<div class="row"><div><div class="name">${w.size}（量の目安・疑義${w.suspect}件）</div>
+     <div class="meta">${w.start}〜${w.end}秒の間に到着</div></div><div class="meta">約${w.n}個</div></div>`).join("")
+    + `<div class="row"><div class="name">便</div><div class="meta">${sh0.trucks.map((t) => `${t.name} ${t.at}秒`).join(" / ")}</div></div>`;
 
-  const eq = $("equip"); eq.innerHTML = "";
-  CONFIG.equipment.forEach((e) => {
-    const row = document.createElement("div"); row.className = "row";
-    row.innerHTML = `<div><div class="name">${e.name}</div><div class="meta">${e.stage} +${e.near.toFixed(1)}個/秒（近い区画）</div></div>`;
-    const w = document.createElement("div"); w.style.display = "flex"; w.style.gap = "8px";
-    [["near", "近い"], ["far", "遠い"]].forEach(([v, label]) => {
-      const b = document.createElement("button");
-      b.className = "tiny " + (S.equipment[e.id] === v ? "sel" : "");
-      b.textContent = label;
-      b.onclick = () => { S.equipment[e.id] = v; renderPrep(); };
-      w.appendChild(b);
-    });
-    row.appendChild(w); eq.appendChild(row);
-  });
+  const pm = $("pickModes"); pm.innerHTML = "";
+  Object.entries(MODES.pick).forEach(([k, v]) => { });
+  pm.appendChild(btnRow(Object.entries(MODES.pick).map(([k, v]) => [k, v.name, v.note]), S.plan.pick, (v) => { S.plan.pick = v; renderPrep(); }));
+
+  const im = $("inspectModes"); im.innerHTML = "";
+  im.appendChild(btnRow(Object.entries(MODES.inspect).map(([k, v]) => [k, v.name, v.note]), S.plan.inspect, (v) => { S.plan.inspect = v; renderPrep(); }));
+
+  const ep = $("equipPick"); ep.innerHTML = "";
+  ep.appendChild(btnRow(Object.entries(EQUIPMENT).map(([k, v]) => [k, v.name, v.note]), S.plan.equipment, (v) => { S.plan.equipment = v; renderPrep(); }));
 }
 
 function startRun() {
-  S.run = createRun(S.shiftIdx, { equipment: S.equipment });
-  show("run");                 // 先に表示してからキャンバスを測る（非表示時は幅0になる）
+  S.run = createRun(S.shiftIdx, { ...S.plan });
+  show("run");
   S.floor = createFloor($("floor"));
   resizeFloor(S.floor);
-  S.acc = 0; S.last = 0; S.finished = false; S.prevQ = {};
+  S.acc = 0; S.last = 0; S.finished = false;
   S.startedAt = performance.now();
   S.fps = { frames: 0, t0: performance.now(), value: 0 };
   $("runShift").textContent = S.run.shift.name;
   $("toast").textContent = "";
-  buildStrip();
+  buildStrip(); buildModeButtons();
   renderRun();
   if (S.raf) cancelAnimationFrame(S.raf);
   S.raf = requestAnimationFrame(loop);
@@ -688,27 +793,47 @@ function buildStrip() {
   const strip = $("strip"); strip.innerHTML = "";
   STAGES.forEach((st) => {
     const b = document.createElement("button");
-    b.dataset.stage = st;
     b.innerHTML = `${st}<b id="q-${st}">0</b>`;
     b.onclick = () => tapStage(st);
     strip.appendChild(b);
   });
 }
 
+function buildModeButtons() {
+  const box = $("modeBtns"); box.innerHTML = "";
+  const mk = (label, fn) => {
+    const b = document.createElement("button");
+    b.className = "tiny"; b.textContent = label; b.onclick = fn;
+    box.appendChild(b);
+  };
+  mk("摘み方を切替", () => {
+    const order = ["single", "batch", "wave"];
+    const next = order[(order.indexOf(S.run.plan.pick) + 1) % order.length];
+    toast(switchMode(S.run, "pick", next) ? `摘み方→${MODES.pick[next].name}` : "切替の上限（2回）に達しました");
+  });
+  mk("検品を切替", () => {
+    const next = S.run.plan.inspect === "normal" ? "extra" : "normal";
+    toast(switchMode(S.run, "inspect", next) ? `検品→${MODES.inspect[next].name}` : "切替の上限（2回）に達しました");
+  });
+  mk("優先便に枠", () => {
+    const idx = Math.min(S.run.trucks.length - 1, S.run.truckIdx + 1);
+    setPriorityTruck(S.run, idx);
+    toast(`${S.run.trucks[idx].name}を優先します`);
+  });
+}
+
+function toast(msg) { $("toast").textContent = msg; }
+
 function tapStage(st) {
   if (!S.run) return;
-  if (sendFloat(S.run, st)) {
-    $("toast").textContent = `${st}へ応援を送りました（到着 ${CONFIG.travelSeconds.toFixed(1)}秒）`;
-  } else {
-    $("toast").textContent = `すでに${st}にいます`;
-  }
+  toast(sendFloat(S.run, st) ? `${st}へ応援を送りました（到着 ${CONFIG.travelSeconds.toFixed(1)}秒）` : `すでに${st}にいます`);
 }
 
 function loop(ts) {
   if (!S.last) S.last = ts;
   const realDt = Math.min(0.5, (ts - S.last) / 1000);
   S.last = ts;
-  if (S.floor && S.floor.geo.w < 10) resizeFloor(S.floor); // 幅0で作られた場合の保険
+  if (S.floor && S.floor.geo.w < 10) resizeFloor(S.floor);
   if (!S.finished) {
     S.acc += realDt * S.speed;
     while (S.acc >= DT && S.run.t < RUN_SECONDS) { tick(S.run); S.acc -= DT; }
@@ -716,14 +841,9 @@ function loop(ts) {
     updateFloor(S.floor, S.run, realDt, cap);
     drawFloor(S.floor, S.run, cap);
     renderRun();
-    // FPS計測（描画の負荷確認用）
     S.fps.frames += 1;
     if (ts - S.fps.t0 > 1000) { S.fps.value = Math.round((S.fps.frames * 1000) / (ts - S.fps.t0)); S.fps.frames = 0; S.fps.t0 = ts; }
-    if (S.run.t >= RUN_SECONDS) {
-      S.finished = true; S.endedAt = performance.now();
-      setTimeout(renderSettle, 300);
-      return;
-    }
+    if (S.run.t >= RUN_SECONDS) { S.finished = true; S.endedAt = performance.now(); setTimeout(renderSettle, 300); return; }
   }
   S.raf = requestAnimationFrame(loop);
 }
@@ -733,44 +853,46 @@ function renderRun() {
   const left = Math.max(0, RUN_SECONDS - r.t);
   $("runClock").textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
   $("timeFill").style.width = `${(r.t / RUN_SECONDS) * 100}%`;
-  $("runOnTime").textContent = r.onTime;
-  $("runLate").textContent = r.late;
+  $("runOnTime").textContent = r.counts.onTime + r.counts.recovered;
+  $("runLate").textContent = r.counts.recovered;
+  $("runMis").textContent = r.counts.misShip;
   STAGES.forEach((st) => { const el = $("q-" + st); if (el) el.textContent = r.queues[st]; });
+  const tr = r.trucks[r.truckIdx];
+  $("truckLabel").textContent = tr ? `次の便 ${tr.name}` : "便は出発済み";
+  $("truckClock").textContent = tr ? `${Math.max(0, Math.ceil(tr.at - r.t))}秒` : "--";
+  $("pickNow").textContent = MODES.pick[r.plan.pick].name;
+  $("inspectNow").textContent = MODES.inspect[r.plan.inspect].name;
+  $("switchLeft").textContent = String(Math.max(0, CONFIG.modeSwitchLimit - r.modeSwitches));
 
   const f = faultState(r);
-  const nextWave = r.schedule.waves.find((w) => w.start > r.t && w.start - r.t < 6);
   const b = $("banner");
   if (f) {
     b.className = "banner warn";
     b.textContent = f.phase === "予兆" ? `${f.stage}の速度が落ちています（故障の予兆）` :
       f.phase === "故障中" ? `${f.stage}が故障中（あと${f.left.toFixed(0)}秒）` : `${f.stage}が復旧中`;
-  } else if (nextWave) {
-    b.className = "banner warn";
-    b.textContent = `まもなく到着（${nextWave.size}・${Math.ceil(nextWave.start - r.t)}秒後）`;
   } else {
     b.className = "banner";
-    b.textContent = "フロアか下のボタンをタップすると応援を送ります（移動に2秒）";
+    b.textContent = "フロアか下のボタンをタップで応援。方式は上のボタンで切替（2回まで）";
   }
-
-  $("floatStateText") && ($("floatStateText").textContent = `応援: ${r.floatAt}`);
 }
 
 function renderSettle() {
   const res = finish(S.run);
   $("stOnTime").textContent = `${res.onTime}`;
-  $("stLate").textContent = `${res.late}`;
+  $("stMis").textContent = `${res.misShip}`;
+  $("stCaught").textContent = `${res.caught}`;
   $("stUn").textContent = `${res.unshipped}`;
+  $("stLate").textContent = `${res.total - res.unshipped - res.onTime}`;
   $("stScore").textContent = `${res.score}`;
   $("diag").textContent = diagnoseRun(res, S.run);
-  const autoMode = new URLSearchParams(location.search).get("auto") === "settle";
-  $("stClock").textContent = autoMode ? "稼働の実測: 自動走行のため未計測（設計 150秒）"
+  const auto = new URLSearchParams(location.search).get("auto") === "settle";
+  $("stClock").textContent = auto ? "稼働の実測: 自動走行のため未計測（設計 150秒）"
     : `稼働の実測: ${((S.endedAt - S.startedAt) / 1000).toFixed(1)}秒（設計 150秒）｜描画 ${S.fps.value}fps`;
   $("next").style.display = S.shiftIdx < SHIFTS.length - 1 ? "" : "none";
   show("settle");
-  document.title = `DONE onTime=${res.onTime} late=${res.late} unshipped=${res.unshipped} score=${res.score} fps=${S.fps.value}`;
+  document.title = `DONE onTime=${res.onTime} mis=${res.misShip} unshipped=${res.unshipped} score=${res.score} fps=${S.fps.value}`;
 }
 
-// フロアのタップ → レーンのY位置で工程を決める
 function onFloorTap(ev) {
   if (!S.run) return;
   const rect = $("floor").getBoundingClientRect();
@@ -787,15 +909,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("start").onclick = startRun;
   $("retry").onclick = startRun;
   $("next").onclick = () => { S.shiftIdx += 1; renderPrep(); show("prep"); };
-  $("reward").onclick = () => { $("rewardOut").textContent = "リワード（想定）: 反省点に「どの工程に何秒早く送れば何個変わったか」を追加表示。"; };
+  $("reward").onclick = () => { $("rewardOut").textContent = "リワード（想定）: 反省点に「どの方式が何件効いたか」を追加表示。"; };
   $("floor").addEventListener("click", onFloorTap);
-  window.addEventListener("resize", () => { if (S.floor) { resizeFloor(S.floor); } });
 
   const params = new URLSearchParams(location.search);
   if (params.get("speed")) S.speed = Math.max(0.5, Number(params.get("speed")) || 1);
   const auto = params.get("auto");
   if (auto) {
-    S.equipment = { e1: "near", e2: "near" };
+    S.plan = { pick: params.get("pick") || "wave", inspect: params.get("inspect") || "extra", equipment: params.get("eq") || "das" };
     startRun();
     if (auto === "settle") {
       while (S.run.t < RUN_SECONDS) tick(S.run);
@@ -806,15 +927,13 @@ document.addEventListener("DOMContentLoaded", () => {
       renderSettle();
     }
   } else {
-    renderPrep();
-    show("prep");
+    renderPrep(); show("prep");
   }
 
   window.__dbg = () => ({
-    t: S.run ? S.run.t : null,
-    elapsed: S.startedAt ? (performance.now() - S.startedAt) / 1000 : null,
-    finished: S.finished, onTime: S.run ? S.run.onTime : null, late: S.run ? S.run.late : null,
-    queues: S.run ? { ...S.run.queues } : null, fps: S.fps.value,
+    t: S.run ? S.run.t : null, elapsed: S.startedAt ? (performance.now() - S.startedAt) / 1000 : null,
+    finished: S.finished, onTime: S.run ? S.run.counts.onTime + S.run.counts.recovered : null,
+    mis: S.run ? S.run.counts.misShip : null, queues: S.run ? { ...S.run.queues } : null, fps: S.fps.value,
   });
 });
 
