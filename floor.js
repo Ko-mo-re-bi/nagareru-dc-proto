@@ -11,6 +11,8 @@ const C = {
 
 const STAGE_NAMES = ["入荷", "仕分け", "梱包", "出荷"];
 
+const STAFF_NAMES = { azusa: "梓", nagi: "凪", toko: "透子", mashiro: "真白" };
+
 export function createFloor(canvas) {
   const ctx = canvas.getContext("2d");
   const s = { canvas, ctx, boxes: [], staff: [], shipped: 0, flow: 0, maxBoxes: 12, geo: null };
@@ -22,9 +24,9 @@ function layout(s) {
   const w = s.canvas.clientWidth || 360;
   const h = s.canvas.clientHeight || 470;
   const pad = 12;
-  const laneH = 30;
-  const gap = 20;
-  const top = 72;
+  const laneH = 28;
+  const gap = 18;
+  const top = 68;
   s.geo = {
     w, h, pad, laneH, gap,
     lanes: [0, 1, 2, 3].map((i) => {
@@ -76,16 +78,21 @@ export function updateFloor(s, run, dt, cap) {
     }
   }
 
-  const targets = [
-    { id: "s1", stage: 0 }, { id: "s2", stage: 1 }, { id: "s3", stage: 2 },
-    { id: "s4", stage: Math.max(0, STAGE_NAMES.indexOf(run.floatAt)) },
-  ];
+  const targets = run.plan && run.plan.assign
+    ? Object.entries(run.plan.assign).map(([id, stageName]) => ({
+        id, name: STAFF_NAMES[id] || id, stage: Math.max(0, STAGE_NAMES.indexOf(stageName)),
+      }))
+    : [
+        { id: "s1", name: "佐野", stage: 0 }, { id: "s2", name: "三上", stage: 1 },
+        { id: "s3", name: "小田", stage: 2 },
+        { id: "s4", name: "応援", stage: Math.max(0, STAGE_NAMES.indexOf(run.floatAt)) },
+      ];
   for (const t of targets) {
     let d = s.staff.find((x) => x.id === t.id);
-    if (!d) { d = { id: t.id, x: null, y: null, moving: false }; s.staff.push(d); }
+    if (!d) { d = { id: t.id, name: t.name, x: null, y: null, moving: false }; s.staff.push(d); }
     const lane = s.geo.lanes[t.stage];
     const tx = lane.x0 + (lane.x1 - lane.x0) * 0.5;
-    const ty = lane.y + s.geo.laneH + 13;
+    const ty = lane.y + s.geo.laneH / 2 + 4; // レーン内に置く（下のレーンに見えないように）
     if (d.x === null) { d.x = tx; d.y = ty; }
     const dx = tx - d.x, dy = ty - d.y, dist = Math.hypot(dx, dy);
     const step = 150 * dt;
@@ -211,7 +218,7 @@ export function drawFloor(s, run, cap) {
     ctx.fillRect(d.x - 7, d.y - 3, 14, 9);
     ctx.beginPath(); ctx.arc(d.x, d.y - 7, 4, 0, Math.PI * 2); ctx.fill();
     // 名札
-    const name = d.id === "s4" ? "応援" : d.id === "s1" ? "佐野" : d.id === "s2" ? "三上" : "小田";
+    const name = d.name || (d.id === "s4" ? "応援" : d.id === "s1" ? "佐野" : d.id === "s2" ? "三上" : "小田");
     ctx.fillStyle = C.panel;
     ctx.fillRect(d.x + 8, d.y - 10, 26, 13);
     ctx.fillStyle = col;
