@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ながれる！配送センター v0.3</title>
+<style>
+  :root{
+    --bg:#f6f6f2; --panel:#ffffff; --ink:#1c1c1a; --muted:#585851;
+    --line:#d6d6cb; --accent:#a9401a; --accent-weak:#f2e2da; --bar:#b9b9ae; --ok:#2f5d3f;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:#e9e9e2; color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; font-size:14px; line-height:1.5; display:flex; justify-content:center; padding:8px 0;}
+  .phone{width:390px; min-height:844px; background:var(--bg); padding:8px 12px 10px; display:flex; flex-direction:column; gap:8px;}
+  .top{display:flex; justify-content:space-between; align-items:baseline;}
+  .title{font-size:16px; font-weight:700;}
+  .sub{font-size:11px; color:var(--muted);}
+  .badge{font-size:11px; color:var(--muted); border:1px solid var(--line); padding:2px 6px; background:var(--panel);}
+  .screen{display:none; flex-direction:column; gap:10px; flex:1;}
+  .screen.on{display:flex;}
+  h2{font-size:12px; font-weight:700; color:var(--muted);}
+  .block{background:var(--panel); padding:10px 12px;}
+  .row{display:flex; justify-content:space-between; align-items:center; gap:8px;}
+  .row+.row{margin-top:6px;}
+  .name{font-size:14px; font-weight:600;}
+  .meta{font-size:12px; color:var(--muted);}
+  .num{font-variant-numeric:tabular-nums; font-weight:700; font-size:17px;}
+  button{font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); padding:9px 10px; border-radius:2px; cursor:pointer;}
+  .primary{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700;}
+  .ghost{background:transparent;}
+  .tiny{font-size:12px; padding:5px 8px;}
+  .sel{border-color:var(--accent); color:var(--accent); font-weight:700;}
+  .clock{font-variant-numeric:tabular-nums; font-size:22px; font-weight:700;}
+  .timebar{height:4px; background:var(--bar); margin-top:4px;}
+  .timebar > i{display:block; height:100%; background:var(--ink); width:0;}
+  canvas{width:100%; display:block; border:1px solid var(--line); background:#eceae2;}
+  .strip{display:grid; grid-template-columns:repeat(4,1fr); gap:6px;}
+  .strip button{padding:7px 4px; font-size:12px; line-height:1.3;}
+  .strip b{display:block; font-size:15px; font-variant-numeric:tabular-nums;}
+  .banner{border:1px solid var(--line); background:var(--panel); padding:7px 10px; font-size:12px;}
+  .banner.warn{border-color:var(--accent); color:var(--accent);}
+  .float{display:flex; justify-content:space-between; align-items:center; background:var(--panel); padding:8px 12px; font-size:13px;}
+  .diag{background:var(--panel); padding:12px; font-size:13px;}
+  .foot{display:flex; gap:8px; margin-top:8px;}
+  .foot button{flex:1; padding:12px;}
+  .plan{background:var(--panel); padding:10px 12px; font-size:12px; color:var(--muted);}
+  .adnote{border:1px solid var(--line); background:var(--panel); padding:10px 12px; font-size:12px; color:var(--muted);}
+  .toast{font-size:12px; color:var(--ok); min-height:18px;}
+  .legend{display:flex; gap:10px; font-size:11px; color:var(--muted); align-items:center;}
+  .sw{display:inline-block; width:10px; height:10px; margin-right:4px;}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="top">
+    <div><div class="title">ながれる！配送センター</div><div class="sub" id="sub">v0.3 2Dフロア</div></div>
+    <div class="badge" id="badge">準備</div>
+  </div>
+
+  <section class="screen on" id="s-prep">
+    <h2>シフト</h2><div class="block" id="shifts"></div>
+    <h2>需要予報（時刻は幅・量は目安）</h2><div class="block" id="forecast"></div>
+    <h2>設備の置き場所</h2><div class="block" id="equip"></div>
+    <div class="foot"><button class="primary" id="start">稼働開始（150秒）</button></div>
+    <div class="plan">広告なしプラン（買い切り・価格未定）: シフト間の広告枠とリワード導線を消します。</div>
+  </section>
+
+  <section class="screen" id="s-run">
+    <div class="row">
+      <div><div class="name" id="runShift">第1シフト 朝</div><div class="meta">残り</div></div>
+      <div class="clock" id="runClock">2:30</div>
+    </div>
+    <div class="timebar"><i id="timeFill"></i></div>
+    <div class="row"><div class="meta">期限内</div><div class="num" id="runOnTime">0</div></div>
+    <div class="row"><div class="meta">遅れ回収</div><div class="num" id="runLate">0</div></div>
+    <div class="banner" id="banner">工程をタップすると応援を送ります（移動に2秒）</div>
+    <canvas id="floor" height="352"></canvas>
+    <div class="legend">
+      <span><i class="sw" style="background:#3E6B6B"></i><i class="sw" style="background:#8A6A2F"></i><i class="sw" style="background:#4A5568"></i>荷物（種別3色）</span>
+      <span><i class="sw" style="background:#a9401a"></i>滞留・移動中</span>
+      <span><i class="sw" style="background:#1c1c1a"></i>スタッフ</span>
+    </div>
+    <div class="strip" id="strip"></div>
+    <div class="toast" id="toast"></div>
+  </section>
+
+  <section class="screen" id="s-settle">
+    <h2>精算</h2>
+    <div class="block">
+      <div class="row"><span class="meta">期限内に出荷</span><span class="num" id="stOnTime">0</span></div>
+      <div class="row"><span class="meta">遅れて回収</span><span class="num" id="stLate">0</span></div>
+      <div class="row"><span class="meta">未出荷</span><span class="num" id="stUn">0</span></div>
+      <div class="row"><span class="meta">スコア</span><span class="num" id="stScore">0</span></div>
+    </div>
+    <h2>反省点</h2><div class="diag" id="diag"></div>
+    <div class="meta" id="stClock"></div>
+    <div class="foot"><button class="ghost" id="retry">もう一度</button><button class="primary" id="next">次のシフト</button></div>
+    <h2>シフト間の広告枠（無料版のみ・ここだけ）</h2>
+    <div class="adnote">ここに控えめな広告が1枠だけ表示されます（シフト中は出ません）。
+      <div class="row"><span>反省点の詳細</span><button class="tiny" id="reward">動画を見る（任意）</button></div>
+      <div id="rewardOut" class="meta"></div>
+    </div>
+    <div class="plan">広告なしプラン（買い切り）: 上の広告枠とリワード導線が消えます。価格は試作後に決定。</div>
+  </section>
+</div>
+<script>
+/*__CORE__*/
+</script>
+<script>
+/*__FLOOR__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

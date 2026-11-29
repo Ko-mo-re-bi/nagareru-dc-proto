@@ -1,0 +1,10 @@
+import { readFileSync, writeFileSync } from "node:fs";
+const dir = new URL(".", import.meta.url).pathname;
+const strip = (f) => readFileSync(dir + f, "utf8").replace(/^export\s+/gm, "");
+const core = strip("core_real.js");
+const floor = strip("floor.js");
+const app = readFileSync(dir + "app_v3.js", "utf8");
+let tpl = readFileSync(dir + "template_v3.html", "utf8");
+tpl = tpl.replace("/*__CORE__*/", core).replace("/*__FLOOR__*/", floor).replace("/*__APP__*/", app);
+writeFileSync(dir + "index.html", tpl);
+console.log("index.html written:", tpl.length);
