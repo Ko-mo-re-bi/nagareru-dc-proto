@@ -22,9 +22,9 @@ function layout(s) {
   const w = s.canvas.clientWidth || 360;
   const h = s.canvas.clientHeight || 470;
   const pad = 12;
-  const laneH = 40;
-  const gap = 34;
-  const top = 84;
+  const laneH = 30;
+  const gap = 20;
+  const top = 72;
   s.geo = {
     w, h, pad, laneH, gap,
     lanes: [0, 1, 2, 3].map((i) => {

@@ -35,7 +35,7 @@
   .timebar > i{display:block; height:100%; background:var(--ink); width:0;}
   canvas{width:100%; display:block; border:1px solid var(--line); background:#eceae2;}
   .strip{display:grid; grid-template-columns:repeat(4,1fr); gap:6px;}
-  .strip button{padding:7px 4px; font-size:12px; line-height:1.3;}
+  .strip button{padding:5px 3px; font-size:11px; line-height:1.25;}
   .strip b{display:block; font-size:15px; font-variant-numeric:tabular-nums;}
   .banner{border:1px solid var(--line); background:var(--panel); padding:7px 10px; font-size:12px;}
   .banner.warn{border-color:var(--accent); color:var(--accent);}
@@ -84,13 +84,9 @@
     </div>
     <div class="strip" id="modeBtns"></div>
     <div class="banner" id="banner">工程をタップすると応援を送ります（移動に2秒）</div>
-    <canvas id="floor" height="352"></canvas>
-    <div class="legend">
-      <span><i class="sw" style="background:#3E6B6B"></i><i class="sw" style="background:#8A6A2F"></i><i class="sw" style="background:#4A5568"></i>荷物（種別3色）</span>
-      <span><i class="sw" style="background:#a9401a"></i>滞留・移動中</span>
-      <span><i class="sw" style="background:#1c1c1a"></i>スタッフ</span>
-    </div>
     <div class="strip" id="strip"></div>
+    <canvas id="floor" height="250"></canvas>
+
     <div class="toast" id="toast"></div>
   </section>
 
